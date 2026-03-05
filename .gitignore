@@ -1,0 +1,5 @@
+build/
+data/*.ubyte
+data/*-ubyte
+data/*.gz
+*.o
