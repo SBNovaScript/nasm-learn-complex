@@ -3,3 +3,5 @@ data/*.ubyte
 data/*-ubyte
 data/*.gz
 *.o
+data/weights.bin
+app/build/
