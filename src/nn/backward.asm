@@ -26,16 +26,12 @@ global backward_hidden_sigmoid
 ;
 ; delta[i] = softmax_out[i] - target[i]  for i in [0, output_size)
 ; grad_b[i] += delta[i]
-; grad_w[j * output_size + i] += hidden_out[j] * delta[i]
-;   for j in [0, hidden_size), i in [0, output_size)
+; grad_w[i * hidden_size + j] += delta[i] * hidden_out[j]
+;   for i in [0, output_size), j in [0, hidden_size)
 ;
-; Weight matrix layout: row j (hidden neuron j) has output_size entries.
-; This matches forward_linear where weights[j*in_count + i] connects
-; input j to output i.
-; Wait - we need to be careful about the layout.
-; forward_linear computes: output[i] = sum_j(input[j] * weights[i*in_count + j]) + bias[i]
-; So weights is indexed as weights[i * in_count + j] where i=output neuron, j=input neuron.
-; Therefore: grad_w[i * hidden_size + j] += delta[i] * hidden_out[j]
+; Weight layout matches forward_linear: weights[i * in_count + j]
+; connects input j to output i.
+; Gradients ACCUMULATE into buffers (caller zeros per batch).
 ; ============================================================
 backward_output_softmax:
     push    rbp
@@ -56,13 +52,8 @@ backward_output_softmax:
     mov     rax, [rbp+16]       ; output_size (stack arg)
     mov     [rbp-64], rax
 
-    ; --- Compute deltas and accumulate bias gradients ---
-    ; delta[i] = softmax_out[i] - target[i], stored temporarily in softmax_out
-    ; (We modify softmax_out in place as scratch — caller doesn't need it after backward)
-    ; Actually, let's not modify the input. Use the output buffer area on stack.
-    ; Better: just compute delta on the fly in the weight gradient loop.
-
-    ; First pass: accumulate bias gradients
+    ; Compute delta[i] = softmax_out[i] - target[i] on the fly
+    ; and accumulate bias gradients
     mov     rbx, [rbp-48]      ; grad_b ptr
     xor     ecx, ecx            ; i = 0
 .bos_bias_loop:
@@ -128,18 +119,10 @@ backward_output_softmax:
 ;   delta_j = propagated * sigmoid_deriv(hidden_out[j])
 ;   grad_b[j] += delta_j
 ;   For each input k in [0, input_size):
-;     grad_w[k * hidden_size + j] += delta_j * input[k]
+;     grad_w[j * input_size + k] += delta_j * input[k]
 ;
-; Note: delta_out here is the output layer delta (softmax_out - target).
-; We compute it as softmax_out[i] - target[i] again, BUT actually the caller
-; should pass the precomputed delta. Let's expect it as a 10-element buffer.
-;
-; Actually, for simplicity, we receive pointers to softmax_out and target
-; and compute delta on the fly. But the signature says delta_out — let's
-; keep it simple and pass the already-computed delta.
-;
-; REVISED: delta_out is a pointer to OUTPUT_SIZE deltas (softmax_out[i] - target[i]).
-; The caller computes these before calling backward_hidden.
+; delta_out: pointer to OUTPUT_SIZE precomputed deltas (softmax_out[i] - target[i]).
+; Gradients ACCUMULATE into buffers (caller zeros per batch).
 ; ============================================================
 backward_hidden_sigmoid:
     push    rbp
