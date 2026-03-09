@@ -34,7 +34,6 @@ extern load_train_images
 extern load_train_labels
 extern load_test_images
 extern load_test_labels
-extern get_raw_train_labels
 extern timer_start
 extern timer_stop
 extern timer_get_elapsed_ns
@@ -90,6 +89,12 @@ section .rodata
 
     ; Number of batches per epoch
     num_batches:    dq 1875             ; 60000 / 32
+
+    weights_path:   db "data/weights.bin", 0
+    msg_saving:     db "Saving weights..."
+    msg_saving_len  equ $ - msg_saving
+    msg_saved:      db " done.", 10
+    msg_saved_len   equ $ - msg_saved
 
 ; ============================================================
 ; Uninitialized data
@@ -219,15 +224,8 @@ init_weights:
     ; --- Hidden weights: W_HIDDEN_COUNT values scaled by xavier_hidden ---
     lea     r12, [rel w_hidden]
     mov     r13, W_HIDDEN_COUNT
-    movsd   xmm2, [rel xavier_hidden]
-    ; Save scale to stack since calls clobber xmm regs
-    movsd   [rbp-40], xmm2
 .iw_wh:
     call    next_random             ; [-0.5, 0.5)
-    mulsd   xmm0, [rel xavier_hidden]  ; scale needs reload from rodata
-    ; Actually xavier_hidden is in rodata so it's stable. But after
-    ; next_random, xmm0 has the value. We need to scale it.
-    ; Reload scale from rodata (it's constant, not clobbered)
     addsd   xmm0, xmm0             ; multiply by 2 to get [-1, 1)
     movsd   xmm1, [rel xavier_hidden]
     mulsd   xmm0, xmm1             ; [-xavier, xavier)
@@ -337,6 +335,134 @@ argmax:
     inc     rcx
     jmp     .am_loop
 .am_done:
+    ret
+
+; ------------------------------------------------------------
+; _write_all(rdi: fd, rsi: *buf, rdx: count) -> rax: 0 ok, -1 err
+; Loops sys_write until all bytes are written. Uses only syscalls.
+; ------------------------------------------------------------
+_write_all:
+    push    rbx
+    push    r12
+    push    r13
+    ; 3 pushes (24). 8+24=32. 32%16==0. No calls, only syscalls.
+
+    mov     rbx, rdi            ; fd
+    mov     r12, rsi            ; buf
+    mov     r13, rdx            ; remaining
+
+.wa_loop:
+    test    r13, r13
+    jz      .wa_done
+
+    mov     eax, SYS_write
+    mov     rdi, rbx
+    mov     rsi, r12
+    mov     rdx, r13
+    syscall
+
+    test    rax, rax
+    js      .wa_err
+
+    add     r12, rax
+    sub     r13, rax
+    jmp     .wa_loop
+
+.wa_done:
+    xor     eax, eax
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret
+
+.wa_err:
+    mov     rax, -1
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret
+
+; ------------------------------------------------------------
+; _save_weights: Write network parameters to data/weights.bin
+; Layout: w_hidden | b_hidden | w_output | b_output (raw doubles)
+; Total: 203,600 bytes
+; ------------------------------------------------------------
+_save_weights:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8              ; 2 pushes(16)+8=24. 8+24=32. 32%16==0.
+
+    ; Print saving message
+    lea     rdi, [rel msg_saving]
+    mov     esi, msg_saving_len
+    call    print_string
+
+    ; sys_open(path, O_WRONLY|O_CREAT|O_TRUNC, 0644)
+    mov     eax, SYS_open
+    lea     rdi, [rel weights_path]
+    mov     esi, 577            ; O_WRONLY(1) | O_CREAT(64) | O_TRUNC(512)
+    mov     edx, 420            ; 0644 octal
+    syscall
+    test    rax, rax
+    js      .sw_err
+    mov     rbx, rax            ; fd
+
+    ; Write w_hidden: 25088 doubles = 200704 bytes
+    mov     rdi, rbx
+    lea     rsi, [rel w_hidden]
+    mov     edx, W_HIDDEN_COUNT * 8
+    call    _write_all
+    test    rax, rax
+    js      .sw_close_err
+
+    ; Write b_hidden: 32 doubles = 256 bytes
+    mov     rdi, rbx
+    lea     rsi, [rel b_hidden]
+    mov     edx, HIDDEN_SIZE * 8
+    call    _write_all
+    test    rax, rax
+    js      .sw_close_err
+
+    ; Write w_output: 320 doubles = 2560 bytes
+    mov     rdi, rbx
+    lea     rsi, [rel w_output]
+    mov     edx, W_OUTPUT_COUNT * 8
+    call    _write_all
+    test    rax, rax
+    js      .sw_close_err
+
+    ; Write b_output: 10 doubles = 80 bytes
+    mov     rdi, rbx
+    lea     rsi, [rel b_output]
+    mov     edx, OUTPUT_SIZE * 8
+    call    _write_all
+    test    rax, rax
+    js      .sw_close_err
+
+    ; Close file
+    mov     eax, SYS_close
+    mov     rdi, rbx
+    syscall
+
+    ; Print done message
+    lea     rdi, [rel msg_saved]
+    mov     esi, msg_saved_len
+    call    print_string
+
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+.sw_close_err:
+    mov     eax, SYS_close
+    mov     rdi, rbx
+    syscall
+.sw_err:
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
     ret
 
 ; ============================================================
@@ -673,6 +799,9 @@ _start:
     call    timer_get_elapsed_ns
     mov     [rel total_train_ns], rax
 
+    ; Save trained weights to disk for inference server
+    call    _save_weights
+
     ; ============================================================
     ; Test evaluation
     ; ============================================================
@@ -687,25 +816,6 @@ _start:
     lea     rdi, [rel digit_total]
     mov     rsi, 10
     call    zero_buffer
-
-    ; Note: digit_correct/digit_total are uint64 arrays despite zero_buffer
-    ; writing doubles — both are 8 bytes and zero is the same bit pattern.
-
-    ; Initialize integer counters properly
-    xor     eax, eax
-    lea     rdi, [rel digit_correct]
-    mov     rcx, 10
-.zero_dc:
-    mov     [rdi + rcx*8 - 8], rax
-    dec     rcx
-    jnz     .zero_dc
-
-    lea     rdi, [rel digit_total]
-    mov     rcx, 10
-.zero_dt:
-    mov     [rdi + rcx*8 - 8], rax
-    dec     rcx
-    jnz     .zero_dt
 
     xor     r13d, r13d              ; r13 = test sample index
     xor     r15d, r15d              ; r15 = total correct
