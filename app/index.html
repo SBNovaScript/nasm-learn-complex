@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NASM MNIST — Live Digit Recognition</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    background: #0a0a0f;
+    color: #e0e0e8;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem;
+  }
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: #8888cc;
+    margin-bottom: 0.3rem;
+  }
+
+  .subtitle {
+    font-size: 0.75rem;
+    color: #555;
+    margin-bottom: 2rem;
+    letter-spacing: 0.1em;
+  }
+
+  .main {
+    display: flex;
+    gap: 2.5rem;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  /* Canvas panel */
+  .canvas-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .canvas-wrap {
+    position: relative;
+    border: 2px solid #2a2a3a;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 30px rgba(80, 80, 160, 0.15);
+  }
+
+  canvas {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  .canvas-hint {
+    font-size: 0.65rem;
+    color: #444;
+    text-align: center;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 0.75rem;
+    padding: 0.4rem 1.2rem;
+    border: 1px solid #333;
+    border-radius: 4px;
+    background: #151520;
+    color: #aaa;
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+
+  button:hover {
+    background: #222235;
+    border-color: #555;
+    color: #ddd;
+  }
+
+  /* Results panel */
+  .results-panel {
+    min-width: 260px;
+  }
+
+  .prediction {
+    text-align: center;
+    margin-bottom: 1.5rem;
+  }
+
+  .prediction .digit {
+    font-size: 4rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #6a6aff;
+    transition: color 0.2s;
+  }
+
+  .prediction .confidence {
+    font-size: 0.8rem;
+    color: #555;
+    margin-top: 0.25rem;
+  }
+
+  .bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .bar-label {
+    width: 1.2rem;
+    text-align: right;
+    font-size: 0.8rem;
+    color: #666;
+    flex-shrink: 0;
+  }
+
+  .bar-track {
+    flex: 1;
+    height: 18px;
+    background: #12121a;
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #3a3a7a, #5a5aff);
+    border-radius: 3px;
+    transition: width 0.12s ease-out;
+    width: 0%;
+  }
+
+  .bar-fill.top {
+    background: linear-gradient(90deg, #4a4aaa, #7a7aff);
+  }
+
+  .bar-pct {
+    width: 3.5rem;
+    text-align: right;
+    font-size: 0.7rem;
+    color: #555;
+    flex-shrink: 0;
+  }
+
+  .preview-section {
+    margin-top: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .preview-label {
+    font-size: 0.6rem;
+    color: #333;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .preview-canvas {
+    border: 1px solid #222;
+    border-radius: 3px;
+    image-rendering: pixelated;
+  }
+
+  .status {
+    margin-top: 2rem;
+    font-size: 0.6rem;
+    color: #333;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<h1>NASM MNIST</h1>
+<p class="subtitle">PURE x86-64 ASSEMBLY NEURAL NETWORK</p>
+
+<div class="main">
+  <div class="canvas-panel">
+    <div class="canvas-wrap">
+      <canvas id="draw" width="280" height="280" aria-label="Drawing canvas for digit recognition"></canvas>
+    </div>
+    <div class="btn-row">
+      <button id="clear-btn">Clear (C)</button>
+    </div>
+    <p class="canvas-hint">Draw a single digit (0–9)</p>
+
+    <div class="preview-section">
+      <span class="preview-label">28×28 input</span>
+      <canvas id="preview" class="preview-canvas" width="28" height="28"
+              style="width:84px; height:84px;" aria-label="28x28 downsampled preview"></canvas>
+    </div>
+  </div>
+
+  <div class="results-panel">
+    <div class="prediction">
+      <div class="digit" id="pred-digit">—</div>
+      <div class="confidence" id="pred-conf"></div>
+    </div>
+    <div class="bars" id="bars"></div>
+  </div>
+</div>
+
+<div class="status" id="status">Ready — draw to begin</div>
+
+<script>
+(function() {
+  const CANVAS_SIZE = 280;
+  const IMG_SIZE = 28;
+  const SCALE = CANVAS_SIZE / IMG_SIZE;
+  const DEBOUNCE_MS = 60;
+
+  const drawCanvas = document.getElementById('draw');
+  const drawCtx = drawCanvas.getContext('2d');
+  const previewCanvas = document.getElementById('preview');
+  const previewCtx = previewCanvas.getContext('2d');
+  const barsEl = document.getElementById('bars');
+  const predDigit = document.getElementById('pred-digit');
+  const predConf = document.getElementById('pred-conf');
+  const statusEl = document.getElementById('status');
+
+  // Initialize bars
+  for (let i = 0; i < 10; i++) {
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    row.innerHTML = `
+      <span class="bar-label">${i}</span>
+      <div class="bar-track"><div class="bar-fill" id="fill-${i}"></div></div>
+      <span class="bar-pct" id="pct-${i}">—</span>`;
+    barsEl.appendChild(row);
+  }
+
+  // Drawing state
+  let drawing = false;
+  let dirty = false;
+  let pendingRequest = false;
+  let lastSendTime = 0;
+  let hasContent = false;
+
+  // Init canvas: black background
+  function clearCanvas() {
+    drawCtx.fillStyle = '#000';
+    drawCtx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    hasContent = false;
+    predDigit.textContent = '—';
+    predConf.textContent = '';
+    for (let i = 0; i < 10; i++) {
+      document.getElementById(`fill-${i}`).style.width = '0%';
+      document.getElementById(`fill-${i}`).classList.remove('top');
+      document.getElementById(`pct-${i}`).textContent = '—';
+    }
+    previewCtx.fillStyle = '#000';
+    previewCtx.fillRect(0, 0, IMG_SIZE, IMG_SIZE);
+    statusEl.textContent = 'Ready — draw to begin';
+  }
+  clearCanvas();
+
+  // Brush settings
+  drawCtx.lineCap = 'round';
+  drawCtx.lineJoin = 'round';
+  drawCtx.strokeStyle = '#fff';
+  drawCtx.lineWidth = 18;
+
+  function getPos(e) {
+    const rect = drawCanvas.getBoundingClientRect();
+    const scaleX = CANVAS_SIZE / rect.width;
+    const scaleY = CANVAS_SIZE / rect.height;
+    if (e.touches) {
+      return {
+        x: (e.touches[0].clientX - rect.left) * scaleX,
+        y: (e.touches[0].clientY - rect.top) * scaleY
+      };
+    }
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
+
+  function startDraw(e) {
+    e.preventDefault();
+    drawing = true;
+    const p = getPos(e);
+    drawCtx.beginPath();
+    drawCtx.moveTo(p.x, p.y);
+    // Draw a dot for single clicks
+    drawCtx.lineTo(p.x + 0.1, p.y + 0.1);
+    drawCtx.stroke();
+    hasContent = true;
+    dirty = true;
+  }
+
+  function moveDraw(e) {
+    if (!drawing) return;
+    e.preventDefault();
+    const p = getPos(e);
+    drawCtx.lineTo(p.x, p.y);
+    drawCtx.stroke();
+    drawCtx.beginPath();
+    drawCtx.moveTo(p.x, p.y);
+    dirty = true;
+  }
+
+  function endDraw(e) {
+    if (!drawing) return;
+    e.preventDefault();
+    drawing = false;
+    drawCtx.beginPath();
+    dirty = true;
+  }
+
+  // Mouse events
+  drawCanvas.addEventListener('mousedown', startDraw);
+  drawCanvas.addEventListener('mousemove', moveDraw);
+  drawCanvas.addEventListener('mouseup', endDraw);
+  drawCanvas.addEventListener('mouseleave', endDraw);
+
+  // Touch events
+  drawCanvas.addEventListener('touchstart', startDraw, { passive: false });
+  drawCanvas.addEventListener('touchmove', moveDraw, { passive: false });
+  drawCanvas.addEventListener('touchend', endDraw, { passive: false });
+
+  // Clear
+  document.getElementById('clear-btn').addEventListener('click', clearCanvas);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'c' || e.key === 'C') clearCanvas();
+  });
+
+  // Downsample 280x280 → 28x28 with center-of-mass centering
+  function getPixels() {
+    const src = drawCtx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE).data;
+
+    // First pass: downsample by averaging each 10x10 block
+    const raw = new Float32Array(IMG_SIZE * IMG_SIZE);
+    for (let y = 0; y < IMG_SIZE; y++) {
+      for (let x = 0; x < IMG_SIZE; x++) {
+        let sum = 0;
+        for (let dy = 0; dy < SCALE; dy++) {
+          for (let dx = 0; dx < SCALE; dx++) {
+            const idx = ((y * SCALE + dy) * CANVAS_SIZE + (x * SCALE + dx)) * 4;
+            sum += src[idx]; // red channel (grayscale)
+          }
+        }
+        raw[y * IMG_SIZE + x] = sum / (SCALE * SCALE);
+      }
+    }
+
+    // Compute center of mass
+    let totalMass = 0, cx = 0, cy = 0;
+    for (let y = 0; y < IMG_SIZE; y++) {
+      for (let x = 0; x < IMG_SIZE; x++) {
+        const v = raw[y * IMG_SIZE + x];
+        totalMass += v;
+        cx += x * v;
+        cy += y * v;
+      }
+    }
+
+    // Shift to center (MNIST convention: center of mass at 14, 14)
+    const pixels = new Uint8Array(IMG_SIZE * IMG_SIZE);
+    if (totalMass > 0) {
+      cx = Math.round(cx / totalMass);
+      cy = Math.round(cy / totalMass);
+      const shiftX = 14 - cx;
+      const shiftY = 14 - cy;
+
+      for (let y = 0; y < IMG_SIZE; y++) {
+        for (let x = 0; x < IMG_SIZE; x++) {
+          const srcX = x - shiftX;
+          const srcY = y - shiftY;
+          if (srcX >= 0 && srcX < IMG_SIZE && srcY >= 0 && srcY < IMG_SIZE) {
+            pixels[y * IMG_SIZE + x] = Math.round(raw[srcY * IMG_SIZE + srcX]);
+          }
+        }
+      }
+    }
+
+    // Update preview canvas
+    const imgData = previewCtx.createImageData(IMG_SIZE, IMG_SIZE);
+    for (let i = 0; i < IMG_SIZE * IMG_SIZE; i++) {
+      imgData.data[i * 4] = pixels[i];
+      imgData.data[i * 4 + 1] = pixels[i];
+      imgData.data[i * 4 + 2] = pixels[i];
+      imgData.data[i * 4 + 3] = 255;
+    }
+    previewCtx.putImageData(imgData, 0, 0);
+
+    return pixels;
+  }
+
+  function updateBars(probs) {
+    let maxIdx = 0, maxVal = 0;
+    for (let i = 0; i < 10; i++) {
+      if (probs[i] > maxVal) { maxVal = probs[i]; maxIdx = i; }
+    }
+
+    predDigit.textContent = maxVal > 0.1 ? String(maxIdx) : '?';
+    predDigit.style.color = maxVal > 0.5 ? '#6a6aff' : '#444';
+    predConf.textContent = maxVal > 0.01
+      ? `${(maxVal * 100).toFixed(1)}% confidence`
+      : '';
+
+    for (let i = 0; i < 10; i++) {
+      const pct = (probs[i] * 100);
+      const fill = document.getElementById(`fill-${i}`);
+      fill.style.width = pct + '%';
+      fill.classList.toggle('top', i === maxIdx);
+      document.getElementById(`pct-${i}`).textContent =
+        pct >= 0.1 ? pct.toFixed(1) + '%' : '<0.1%';
+    }
+  }
+
+  async function sendPrediction() {
+    if (pendingRequest || !hasContent) return;
+
+    const now = performance.now();
+    if (now - lastSendTime < DEBOUNCE_MS) return;
+
+    pendingRequest = true;
+    lastSendTime = now;
+    const pixels = getPixels();
+
+    try {
+      const resp = await fetch('/predict', {
+        method: 'POST',
+        body: pixels,
+        headers: { 'Content-Type': 'application/octet-stream' }
+      });
+      if (!resp.ok) throw new Error(`Server error (${resp.status})`);
+      const data = await resp.json();
+      updateBars(data.probs);
+
+      const elapsed = (performance.now() - now).toFixed(0);
+      statusEl.textContent = `Inference: ${elapsed}ms round-trip`;
+    } catch (err) {
+      statusEl.textContent = 'Error: ' + err.message;
+    } finally {
+      pendingRequest = false;
+    }
+  }
+
+  // Animation loop: send prediction when dirty
+  function tick() {
+    if (dirty && hasContent) {
+      dirty = false;
+      sendPrediction();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
