@@ -1,10 +1,10 @@
-# NASM Learn Complex — MNIST Digit Recognition
+# NASM Learn Complex: MNIST Digit Recognition
 
-A neural network that recognizes handwritten digits, written entirely in **x86-64 NASM assembly**. No C standard library, no frameworks — just raw Linux syscalls, SSE2/SSE4.1 floating-point instructions, and 2,680 lines of hand-written assembly.
+A neural network that recognizes handwritten digits, written entirely in **x86-64 NASM assembly** using raw Linux syscalls, SSE2/SSE4.1 and floating-point instructions.
 
 Achieves **96.5% test accuracy** on MNIST (9,652/10,000 correct), comparable to equivalent Python/NumPy implementations.
 
-Includes a **live drawing app** — draw digits on a canvas and watch the NASM neural network classify them in real time (~0.7ms per inference).
+Includes a **live drawing app**: draw digits on a canvas and watch the NASM neural network classify them in real time (~0.7ms per inference).
 
 ## Architecture
 
@@ -75,7 +75,7 @@ make run
 
 Open http://localhost:8080 in your browser. Draw a digit on the canvas and watch predictions update live as you draw.
 
-The server links directly with the NASM neural network object files — the same assembly code that trained the network runs inference with zero overhead.
+The server links directly with the NASM neural network object files. The same assembly code that trained the network runs inference with zero overhead.
 
 ## Project Structure
 
