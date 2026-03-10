@@ -1,3 +1,8 @@
+; SPDX-License-Identifier: Apache-2.0
+; Copyright (c) 2026-present Steven Baumann
+; https://github.com/SBNovaScript/nasm-learn-complex
+;
+
 ; src/math/softmax.asm
 ; Numerically stable softmax over N outputs
 ;

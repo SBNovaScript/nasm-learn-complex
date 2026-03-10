@@ -1,3 +1,8 @@
+; SPDX-License-Identifier: Apache-2.0
+; Copyright (c) 2026-present Steven Baumann
+; https://github.com/SBNovaScript/nasm-learn-complex
+;
+
 ; src/main.asm
 ; NASM Learn Complex — MNIST Digit Recognition
 ; Trains a 784-32-10 neural network with sigmoid hidden layer,

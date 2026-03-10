@@ -1,3 +1,8 @@
+; SPDX-License-Identifier: Apache-2.0
+; Copyright (c) 2026-present Steven Baumann
+; https://github.com/SBNovaScript/nasm-learn-complex
+;
+
 ; src/io/string.asm
 ; Double-to-ASCII conversion with 4 decimal places
 

@@ -1,3 +1,8 @@
+; SPDX-License-Identifier: Apache-2.0
+; Copyright (c) 2026-present Steven Baumann
+; https://github.com/SBNovaScript/nasm-learn-complex
+;
+
 ; src/math/exp.asm
 ; e^x approximation using range reduction + Horner's polynomial
 

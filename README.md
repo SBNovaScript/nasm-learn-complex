@@ -177,3 +177,7 @@ All functions follow the **SysV AMD64 ABI**:
 | Weight file size | 199 KB |
 | Binary size (training) | ~27 KB |
 | Binary size (server) | ~25 KB |
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for details.
